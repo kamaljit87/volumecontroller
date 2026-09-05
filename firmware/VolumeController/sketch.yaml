@@ -1,0 +1,4 @@
+# Locked USB-OTG (TinyUSB) + CDC so HID and Serial share the Type-C port.
+# Use scripts/flash.sh, or:
+#   arduino-cli compile --fqbn "esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,FlashSize=16M,USBMode=default,CDCOnBoot=cdc" firmware/VolumeController
+default_fqbn: esp32:esp32:esp32s3:PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,FlashSize=16M,USBMode=default,CDCOnBoot=cdc

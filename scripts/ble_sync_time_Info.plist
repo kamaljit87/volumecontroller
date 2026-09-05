@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.matouch.volumecontroller.bletimesync</string>
+  <key>CFBundleName</key>
+  <string>MaTouch BLE Time Sync</string>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>MaTouch copies this Mac's clock to the volume remote over Bluetooth.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key>
+  <string>MaTouch copies this Mac's clock to the volume remote over Bluetooth.</string>
+</dict>
+</plist>

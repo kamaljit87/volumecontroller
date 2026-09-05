@@ -1,0 +1,8 @@
+.pio
+.vscode
+build
+libraries/Arduino_GFX
+libraries/ESP32_BLE_Keyboard
+libraries/NimBLE-Arduino
+.DS_Store
+*.bak

@@ -1,0 +1,29 @@
+{
+  "name": "MaTouch Volume Controller",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "web-firmware/VolumeController.ino.bootloader.bin",
+          "offset": "0x0"
+        },
+        {
+          "path": "web-firmware/VolumeController.ino.partitions.bin",
+          "offset": "0x8000"
+        },
+        {
+          "path": "web-firmware/boot_app0.bin",
+          "offset": "0xe000"
+        },
+        {
+          "path": "web-firmware/VolumeController.ino.bin",
+          "offset": "0x10000"
+        }
+      ]
+    }
+  ]
+}
