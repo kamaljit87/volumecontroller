@@ -286,8 +286,6 @@ esp-web-install-button::part(button):hover{
 
     </div>
 
-    <p class="flash-desc" id="sync-time-status"></p>
-
 </section>
 
 <div class="card-grid">
@@ -396,73 +394,5 @@ esp-web-install-button::part(button):hover{
 
 </div>
 
-<script>
-function hostTimeLine() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    return (
-        "L" +
-        d.getFullYear() + "-" +
-        p(d.getMonth() + 1) + "-" +
-        p(d.getDate()) + " " +
-        p(d.getHours()) + ":" +
-        p(d.getMinutes()) + ":" +
-        p(d.getSeconds()) + "\n"
-    );
-}
-
-async function syncGrantedPort(port) {
-    await port.open({ baudRate: 115200 });
-    try {
-        const writer = port.writable.getWriter();
-        await writer.write(new TextEncoder().encode(hostTimeLine()));
-        writer.releaseLock();
-    } finally {
-        await port.close();
-    }
-}
-
-async function autoSyncFromComputer() {
-    const status = document.getElementById("sync-time-status");
-    if (!navigator.serial) return false;
-    const ports = await navigator.serial.getPorts();
-    for (const port of ports) {
-        try {
-            await syncGrantedPort(port);
-            if (status) status.textContent = "Clock synced from this computer.";
-            return true;
-        } catch (err) {
-            try { await port.close(); } catch (e) {}
-        }
-    }
-    return false;
-}
-
-async function autoSyncWithRetry() {
-    for (let i = 0; i < 12; i++) {
-        if (await autoSyncFromComputer()) return;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
-}
-
-autoSyncWithRetry();
-setInterval(() => {
-    if (!document.hidden) autoSyncFromComputer();
-}, 20000);
-
-const installBtn = document.querySelector("esp-web-install-button");
-if (installBtn) {
-    const kick = () => setTimeout(autoSyncWithRetry, 2000);
-    installBtn.addEventListener("closed", kick);
-    const watch = new MutationObserver(() => {
-        document.querySelectorAll("ewt-install-dialog").forEach((dialog) => {
-            if (dialog.dataset.timeWatch) return;
-            dialog.dataset.timeWatch = "1";
-            dialog.addEventListener("closed", kick);
-        });
-    });
-    watch.observe(document.body, { childList: true, subtree: true });
-}
-</script>
 </body>
 </html>
