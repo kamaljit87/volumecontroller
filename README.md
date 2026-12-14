@@ -11,7 +11,7 @@ USB-C talks to the computer as a HID media keyboard. If USB is unplugged, Blueto
 
 Nothing runs on the computer. Plug in USB-C or pair Bluetooth, then swipe. The OS sees a normal media keyboard.
 
-The idle screen is a pastel pink illustration gallery. Tap the artwork to cycle through smiley expressions, a sports car, a skyline, and a flower. Volume swipes and the lower on-screen controls continue to work independently of the gallery.
+After 8 seconds without interaction, the display switches to a full-screen, locally drawn slideshow of smiley faces, a sports car, a house, and flowers. Touch the display to return to the original volume-controller screen. The first touch only wakes the controls; subsequent swipes and button taps control volume as before.
 
 ---
 

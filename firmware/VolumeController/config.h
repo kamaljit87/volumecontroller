@@ -57,7 +57,8 @@
 #define CONN_POLL_MS            400
 #define MEMORY_LOG_MS           60000
 #define DISPLAY_BRIGHTNESS      160
-#define CLOCK_IDLE_MS           8000
+#define STANDBY_IDLE_MS         8000
+#define SLIDESHOW_INTERVAL_MS   7000
 
 // Optional. If set, the idle clock syncs real time over NTP.
 // Leave empty to use compile time plus elapsed seconds.

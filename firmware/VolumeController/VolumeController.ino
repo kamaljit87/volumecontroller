@@ -62,7 +62,7 @@ static uint32_t lastMemoryLogMs = 0;
 
 static void noteActivity() {
   lastActivityMs = millis();
-
+  if (uiIsSlideshow()) uiShowVolume();
 }
 
 static void ledShow(ConnMode mode) {
@@ -121,8 +121,8 @@ void setup() {
   volumePollConnections();
   ledShow(volumeActiveConn());
   lastActivityMs = millis();
-  uiShowClock();
-  DBG_PRINTLN("[READY] clock idle  |  tap for volume");
+  uiShowVolume();
+  DBG_PRINTLN("[READY] volume controls active");
 }
 
 static void handleUserButton() {
@@ -153,14 +153,6 @@ static void applySwipe(int8_t dir, uint8_t steps) {
     firedThisTouch = true;
     cooldownUntil = millis() + GESTURE_COOLDOWN_MS;
   }
-}
-
-static void applyClockAdjust(int8_t dir, uint8_t steps) {
-  if (steps == 0 || millis() < cooldownUntil) return;
-  timeSyncAdjust((int32_t)dir * (int32_t)steps * 60);
-  uiClockRefresh();
-  firedThisTouch = true;
-  cooldownUntil = millis() + GESTURE_COOLDOWN_MS;
 }
 
 static void handleSettingsTap(UiButton btn) {
@@ -200,6 +192,16 @@ static void handleSettingsTap(UiButton btn) {
 
 static void handleTouchGestures() {
   const TouchGestureState &t = touchState();
+
+  // First contact in standby wakes the original controller screen only.
+  if (uiIsSlideshow()) {
+    if (t.justStarted) {
+      noteActivity();
+      swipeConsumed = true;
+      firedThisTouch = true;
+    }
+    return;
+  }
 
   if (uiIsSettings()) {
     if (t.justStarted) {
@@ -286,10 +288,7 @@ static void handleTouchGestures() {
   lastTapMs = millis();
   lastTapX = (int16_t)t.endX;
   lastTapY = (int16_t)t.endY;
-  if (!isDouble || millis() < cooldownUntil) {
-    if (uiIsClock() && t.endY < 292) uiNextGalleryItem();
-    return;
-  }
+  if (!isDouble || millis() < cooldownUntil) return;
 
   lastTapMs = 0;
   if (volumePlayPause()) uiOnPlayPause();
@@ -301,7 +300,7 @@ void loop() {
   usbHidTick();
   bleHidTick();
   timeSyncTick();
-  if (timeSyncConsumeHostUpdate() && uiIsClock()) uiClockRefresh();
+  timeSyncConsumeHostUpdate();
   uiTick();
   ledShow(volumeActiveConn());
 
@@ -316,9 +315,9 @@ void loop() {
     volumePollConnections();
   }
 
-  if (!uiIsClock() && !uiIsSettings() && !touchState().touching &&
-      (millis() - lastActivityMs) >= CLOCK_IDLE_MS) {
-    uiShowClock();
+  if (!uiIsSlideshow() && !touchState().touching &&
+      (millis() - lastActivityMs) >= STANDBY_IDLE_MS) {
+    uiShowSlideshow();
   }
 
   if (millis() - lastMemoryLogMs >= MEMORY_LOG_MS) {
