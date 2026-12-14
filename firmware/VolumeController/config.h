@@ -55,6 +55,7 @@
 
 #define UI_FEEDBACK_MS          400
 #define CONN_POLL_MS            400
+#define MEMORY_LOG_MS           60000
 #define DISPLAY_BRIGHTNESS      160
 #define CLOCK_IDLE_MS           8000
 

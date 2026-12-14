@@ -20,12 +20,14 @@ static uint8_t seenUp = 0;
 static bool longArmed = false;
 static uint8_t ftDead = 0;
 static uint32_t ftQuietUntil = 0;
+static uint8_t resetPhase = 0;
+static uint32_t resetAt = 0;
 
 static uint8_t ftReadReg(uint8_t reg) {
   Wire.beginTransmission((uint8_t)FT3168_ADDR);
   Wire.write(reg);
-  Wire.endTransmission(false);
-  Wire.requestFrom((uint8_t)FT3168_ADDR, (uint8_t)1);
+  if (Wire.endTransmission(false) != 0) return 0xFF;
+  if (Wire.requestFrom((uint8_t)FT3168_ADDR, (uint8_t)1) != 1) return 0xFF;
   return Wire.available() ? Wire.read() : 0;
 }
 
@@ -35,8 +37,8 @@ bool touchReadRaw(uint16_t &x, uint16_t &y) {
 
   Wire.beginTransmission((uint8_t)FT3168_ADDR);
   Wire.write(FT_REG_P1_XH);
-  Wire.endTransmission(false);
-  Wire.requestFrom((uint8_t)FT3168_ADDR, (uint8_t)4);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)FT3168_ADDR, (uint8_t)4) != 4) return false;
   if (Wire.available() < 4) return false;
 
   uint8_t xh = Wire.read();
@@ -53,11 +55,9 @@ bool touchReadRaw(uint16_t &x, uint16_t &y) {
 static void ftResetPulse() {
   DBG_PRINTLN("[TOUCH] FT3168 not ACKing — reset pulse");
   digitalWrite(TP_RST, LOW);
-  delay(10);
-  digitalWrite(TP_RST, HIGH);
-  delay(120);
+  resetPhase = 1;
+  resetAt = millis() + 10;
   ftDead = 0;
-  ftQuietUntil = millis() + FT3168_RESET_SETTLE_MS;
 }
 
 void touchInit() {
@@ -70,6 +70,7 @@ void touchInit() {
   delay(100);
 
   Wire.begin(IIC_SDA, IIC_SCL, TOUCH_I2C_HZ);
+  Wire.setTimeOut(25);
   pinMode(TP_INT, INPUT_PULLUP);
   delay(50);
 
@@ -89,6 +90,19 @@ void touchPoll() {
   gTouch.justStarted = false;
   gTouch.justEnded = false;
   gTouch.longPressFired = false;
+
+  if (resetPhase != 0) {
+    if (millis() < resetAt) return;
+    if (resetPhase == 1) {
+      digitalWrite(TP_RST, HIGH);
+      resetPhase = 2;
+      resetAt = millis() + 120;
+    } else {
+      resetPhase = 0;
+      ftQuietUntil = millis() + FT3168_RESET_SETTLE_MS;
+    }
+    return;
+  }
 
   Wire.beginTransmission((uint8_t)FT3168_ADDR);
   if (Wire.endTransmission() != 0) {

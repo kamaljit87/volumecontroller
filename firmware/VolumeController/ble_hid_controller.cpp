@@ -27,6 +27,33 @@ static uint16_t peerHandle = 0xFFFF;
 static bool peerHandleValid = false;
 static char peerName[32] = "";
 static char peerAddr[24] = "";
+static volatile bool peerNameNeedsLoad = false;
+static portMUX_TYPE deferredMux = portMUX_INITIALIZER_UNLOCKED;
+static char pendingTimeLine[40];
+static bool pendingTimeLineReady = false;
+static uint8_t hidQueue[16];
+static uint8_t hidHead = 0, hidTail = 0;
+static uint8_t hidActiveKind = 0;
+static bool hidPulseActive = false, hidPulsePressed = false;
+static uint32_t hidPulseDue = 0;
+
+static void enqueueHid(uint8_t kind, int count = 1) {
+  while (count-- > 0) {
+    const uint8_t next = (uint8_t)((hidHead + 1) % 16);
+    if (next == hidTail) break;
+    hidQueue[hidHead] = kind;
+    hidHead = next;
+  }
+}
+
+static const MediaKeyReport &mediaReport(uint8_t kind) {
+  switch (kind) {
+    case 1: return KEY_MEDIA_VOLUME_UP;
+    case 2: return KEY_MEDIA_VOLUME_DOWN;
+    case 3: return KEY_MEDIA_MUTE;
+    default: return KEY_MEDIA_PLAY_PAUSE;
+  }
+}
 
 class VcKeyboard : public BleKeyboard {
 public:
@@ -45,8 +72,11 @@ class TimeCharCbs : public NimBLECharacteristicCallbacks {
     if (!chr) return;
     const std::string value = chr->getValue();
     if (value.empty()) return;
-    timeSyncApplyHostLine(value.c_str());
-    DBG_PRINTLN("[TIME] host via BLE");
+    portENTER_CRITICAL(&deferredMux);
+    strncpy(pendingTimeLine, value.c_str(), sizeof(pendingTimeLine) - 1);
+    pendingTimeLine[sizeof(pendingTimeLine) - 1] = 0;
+    pendingTimeLineReady = true;
+    portEXIT_CRITICAL(&deferredMux);
   }
 };
 
@@ -92,7 +122,7 @@ static void capturePeerFromDesc(ble_gap_conn_desc *desc) {
   NimBLEAddress addr(desc->peer_ota_addr);
   strncpy(peerAddr, addr.toString().c_str(), sizeof(peerAddr) - 1);
   peerAddr[sizeof(peerAddr) - 1] = 0;
-  loadCachedPeerName();
+  peerNameNeedsLoad = true;
 }
 
 static void tuneAppleParamsOnce() {
@@ -208,30 +238,19 @@ extern "C" int bleHidStarted(void) {
   return (everStarted && started) ? 1 : 0;
 }
 
-static void pulse(const MediaKeyReport &key) {
-  if (!kb) return;
-  kb->press(key);
-  delay(BLE_HID_HOLD_MS);
-  kb->release(key);
-  delay(BLE_HID_GAP_MS);
-}
-
 extern "C" void bleHidVolumeSteps(int dir, int steps) {
   if (!started || !kb || !kb->isConnected() || steps <= 0) return;
-  for (int i = 0; i < steps; i++) {
-    if (dir > 0) pulse(KEY_MEDIA_VOLUME_UP);
-    else         pulse(KEY_MEDIA_VOLUME_DOWN);
-  }
+  enqueueHid(dir > 0 ? 1 : 2, steps);
 }
 
 extern "C" void bleHidMute(void) {
   if (!started || !kb || !kb->isConnected()) return;
-  pulse(KEY_MEDIA_MUTE);
+  enqueueHid(3);
 }
 
 extern "C" void bleHidPlayPause(void) {
   if (!started || !kb || !kb->isConnected()) return;
-  pulse(KEY_MEDIA_PLAY_PAUSE);
+  enqueueHid(4);
 }
 
 extern "C" void bleHidSetEnabled(int on) {
@@ -336,6 +355,45 @@ extern "C" int bleHidUiState(void) {
 }
 
 extern "C" void bleHidTick(void) {
+  char hostLine[sizeof(pendingTimeLine)] = "";
+  bool haveHostLine = false;
+  portENTER_CRITICAL(&deferredMux);
+  if (pendingTimeLineReady) {
+    strncpy(hostLine, pendingTimeLine, sizeof(hostLine) - 1);
+    hostLine[sizeof(hostLine) - 1] = 0;
+    pendingTimeLineReady = false;
+    haveHostLine = true;
+  }
+  portEXIT_CRITICAL(&deferredMux);
+  if (haveHostLine && timeSyncApplyHostLine(hostLine)) DBG_PRINTLN("[TIME] host via BLE");
+  if (peerNameNeedsLoad) {
+    peerNameNeedsLoad = false;
+    loadCachedPeerName();
+  }
+  if (!started || !kb || !kb->isConnected()) {
+    hidPulseActive = false;
+    hidTail = hidHead;
+    return;
+  }
+  const uint32_t now = millis();
+  if (hidPulseActive) {
+    if (now < hidPulseDue) return;
+    if (hidPulsePressed) {
+      kb->release(mediaReport(hidActiveKind));
+      hidPulsePressed = false;
+      hidPulseDue = now + BLE_HID_GAP_MS;
+      return;
+    }
+    hidPulseActive = false;
+  }
+  if (hidTail != hidHead) {
+    hidActiveKind = hidQueue[hidTail];
+    hidTail = (uint8_t)((hidTail + 1) % 16);
+    kb->press(mediaReport(hidActiveKind));
+    hidPulsePressed = true;
+    hidPulseActive = true;
+    hidPulseDue = now + BLE_HID_HOLD_MS;
+  }
   if (connecting && kb && kb->isConnected() &&
       (millis() - connectingSince) >= 1600) {
     connecting = false;

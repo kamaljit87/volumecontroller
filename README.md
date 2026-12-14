@@ -11,6 +11,8 @@ USB-C talks to the computer as a HID media keyboard. If USB is unplugged, Blueto
 
 Nothing runs on the computer. Plug in USB-C or pair Bluetooth, then swipe. The OS sees a normal media keyboard.
 
+The idle screen is a pastel pink illustration gallery. Tap the artwork to cycle through smiley expressions, a sports car, a skyline, and a flower. Volume swipes and the lower on-screen controls continue to work independently of the gallery.
+
 ---
 
 ## Inspection notes (this folder was empty)
@@ -162,11 +164,12 @@ pio run -e matouch-mtea18ft -t upload
 Same idea as SecureKey: open `index.html` over HTTP, click **Connect**, flash from Chrome/Edge/Brave.
 
 ```bash
-cd /Users/kamaljitsingh/Documents/apps/touchvoliumecontroller
+cd /Users/kamaljit/Documents/apps/volumecontroller
 python3 -m http.server 8080
 ```
 
 Then open http://localhost:8080/ — `file://` will not work (Web Serial).
+Click **Connect**, choose the ESP32-S3 serial port, and allow flashing. The installer reads the four images in `web-firmware/` through `manifest.json`; keep that directory beside `index.html` when hosting the flasher.
 
 ---
 

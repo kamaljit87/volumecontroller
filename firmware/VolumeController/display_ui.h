@@ -30,3 +30,4 @@ void uiClockTick();
 void uiClockRefresh();
 bool uiIsSettings();
 void uiShowSettings();
+void uiNextGalleryItem();

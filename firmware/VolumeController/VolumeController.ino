@@ -58,10 +58,11 @@ static uint32_t lastTapMs = 0;
 static int16_t lastTapX = 0;
 static int16_t lastTapY = 0;
 static uint32_t lastActivityMs = 0;
+static uint32_t lastMemoryLogMs = 0;
 
 static void noteActivity() {
   lastActivityMs = millis();
-  if (uiIsClock()) uiShowVolume();
+
 }
 
 static void ledShow(ConnMode mode) {
@@ -221,40 +222,6 @@ static void handleTouchGestures() {
     return;
   }
 
-  if (uiIsClock()) {
-    if (t.justStarted) {
-      swipeConsumed = false;
-      firedThisTouch = false;
-      fireOriginX = (int16_t)t.startX;
-      fireOriginY = (int16_t)t.startY;
-      return;
-    }
-    if (t.longPressFired) {
-      swipeConsumed = true;
-      return;
-    }
-    if (t.touching && !swipeConsumed) {
-      GestureResult g = gestureEvaluateOnRelease(
-          fireOriginX, fireOriginY,
-          (int16_t)t.curX, (int16_t)t.curY);
-      if (g.swipe && millis() >= cooldownUntil) {
-        applyClockAdjust((int8_t)g.dir, g.steps);
-        fireOriginX = (int16_t)t.curX;
-        fireOriginY = (int16_t)t.curY;
-      }
-      return;
-    }
-    if (!t.justEnded || swipeConsumed || firedThisTouch) return;
-    GestureResult g = gestureEvaluateOnRelease(
-        (int16_t)t.startX, (int16_t)t.startY,
-        (int16_t)t.endX, (int16_t)t.endY);
-    if (g.swipe) {
-      applyClockAdjust((int8_t)g.dir, g.steps);
-      return;
-    }
-    noteActivity();
-    return;
-  }
 
   if (t.justStarted) {
     noteActivity();
@@ -319,7 +286,10 @@ static void handleTouchGestures() {
   lastTapMs = millis();
   lastTapX = (int16_t)t.endX;
   lastTapY = (int16_t)t.endY;
-  if (!isDouble || millis() < cooldownUntil) return;
+  if (!isDouble || millis() < cooldownUntil) {
+    if (uiIsClock() && t.endY < 292) uiNextGalleryItem();
+    return;
+  }
 
   lastTapMs = 0;
   if (volumePlayPause()) uiOnPlayPause();
@@ -328,6 +298,7 @@ static void handleTouchGestures() {
 
 void loop() {
   handleUserButton();
+  usbHidTick();
   bleHidTick();
   timeSyncTick();
   if (timeSyncConsumeHostUpdate() && uiIsClock()) uiClockRefresh();
@@ -348,5 +319,11 @@ void loop() {
   if (!uiIsClock() && !uiIsSettings() && !touchState().touching &&
       (millis() - lastActivityMs) >= CLOCK_IDLE_MS) {
     uiShowClock();
+  }
+
+  if (millis() - lastMemoryLogMs >= MEMORY_LOG_MS) {
+    lastMemoryLogMs = millis();
+    DBG_PRINT("[MEM] heap=%u min=%u psram=%u psramMin=%u\n",
+              ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getFreePsram(), ESP.getMinFreePsram());
   }
 }

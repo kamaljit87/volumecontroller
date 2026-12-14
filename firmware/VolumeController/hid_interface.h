@@ -11,6 +11,7 @@ int  usbHidReady(void);
 void usbHidVolumeSteps(int dir, int steps);
 void usbHidMute(void);
 void usbHidPlayPause(void);
+void usbHidTick(void);
 
 void bleHidBegin(void);
 int  bleHidReady(void);

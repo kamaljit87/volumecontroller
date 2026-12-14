@@ -10,6 +10,20 @@
 
 static USBHIDConsumerControl cc;
 static bool started = false;
+static uint16_t reportQueue[16];
+static uint8_t qHead = 0, qTail = 0;
+static bool reportActive = false, reportPressed = false;
+static uint16_t activeUsage = 0;
+static uint32_t reportDue = 0;
+
+static void enqueue(uint16_t usage, int count = 1) {
+  while (count-- > 0) {
+    const uint8_t next = (uint8_t)((qHead + 1) % 16);
+    if (next == qTail) break;
+    reportQueue[qHead] = usage;
+    qHead = next;
+  }
+}
 
 extern "C" bool tud_mounted(void);
 
@@ -29,11 +43,26 @@ extern "C" int usbHidReady(void) {
   return tud_mounted() ? 1 : 0;
 }
 
-static void pulse(uint16_t usage) {
-  cc.press(usage);
-  delay(USB_HID_HOLD_MS);
-  cc.release();
-  delay(USB_HID_GAP_MS);
+extern "C" void usbHidTick(void) {
+  if (!started || !tud_mounted()) { reportActive = false; qTail = qHead; return; }
+  const uint32_t now = millis();
+  if (reportActive) {
+    if (now < reportDue) return;
+    if (reportPressed) {
+      cc.release();
+      reportPressed = false;
+      reportDue = now + USB_HID_GAP_MS;
+      return;
+    }
+    reportActive = false;
+  }
+  if (qTail == qHead) return;
+  activeUsage = reportQueue[qTail];
+  qTail = (uint8_t)((qTail + 1) % 16);
+  cc.press(activeUsage);
+  reportPressed = true;
+  reportActive = true;
+  reportDue = now + USB_HID_HOLD_MS;
 }
 
 extern "C" void usbHidVolumeSteps(int dir, int steps) {
@@ -41,15 +70,15 @@ extern "C" void usbHidVolumeSteps(int dir, int steps) {
   const uint16_t usage = (dir > 0)
       ? CONSUMER_CONTROL_VOLUME_INCREMENT
       : CONSUMER_CONTROL_VOLUME_DECREMENT;
-  for (int i = 0; i < steps; i++) pulse(usage);
+  enqueue(usage, steps);
 }
 
 extern "C" void usbHidMute(void) {
   if (!started || !tud_mounted()) return;
-  pulse(CONSUMER_CONTROL_MUTE);
+  enqueue(CONSUMER_CONTROL_MUTE);
 }
 
 extern "C" void usbHidPlayPause(void) {
   if (!started || !tud_mounted()) return;
-  pulse(CONSUMER_CONTROL_PLAY_PAUSE);
+  enqueue(CONSUMER_CONTROL_PLAY_PAUSE);
 }
