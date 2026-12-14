@@ -3,8 +3,9 @@
 // mute-button state update — no full-screen flash.
 
 #include <string.h>
-#include <math.h>
 #include <Arduino_GFX_Library.h>
+#include <SPIFFS.h>
+#include <FS.h>
 #include "display_ui.h"
 #include "hid_interface.h"
 #include "config.h"
@@ -55,16 +56,27 @@ static bool     clockMode = false;
 static bool     settingsMode = false;
 static uint32_t lastSettingsSig = 0xFFFFFFFF;
 static uint8_t slideshowIndex = 0;
-static uint8_t transitionStep = 0;
 static uint32_t lastSlideMs = 0;
-static uint32_t lastTransitionMs = 0;
+static bool slideshowStorageReady = false;
+static bool slideLoading = false;
+static uint16_t slideRow = 0;
+static uint32_t slideLoadStarted = 0;
+static File slideFile;
 
-static const uint16_t SLIDE_PINK = 0xFCF4;
-static const uint16_t SLIDE_ROSE = 0xF2B7;
-static const uint16_t SLIDE_LAVENDER = 0xD5BF;
-static const uint16_t SLIDE_PLUM = 0x7018;
-static const uint16_t SLIDE_GREEN = 0x4D69;
-static const uint16_t SLIDE_SKY = 0xC71F;
+static const uint8_t SLIDE_COUNT = 7;
+static const uint8_t SLIDE_CHUNK_ROWS = 16;
+static const uint32_t SLIDE_BYTES = (uint32_t)LCD_WIDTH * LCD_HEIGHT * 2;
+static const char *const SLIDE_PATHS[SLIDE_COUNT] = {
+  "/slides/00.rgb565", "/slides/01.rgb565", "/slides/02.rgb565",
+  "/slides/03.rgb565", "/slides/04.rgb565", "/slides/05.rgb565",
+  "/slides/06.rgb565"
+};
+static const char *const SLIDE_NAMES[SLIDE_COUNT] = {
+  "sports car", "luxury car", "modern tower", "modern house", "rose",
+  "cherry blossoms", "smiley characters"
+};
+// One 16-row strip in internal RAM; image pixels remain in SPIFFS flash.
+static uint16_t slideChunk[LCD_WIDTH * SLIDE_CHUNK_ROWS];
 
 static const int16_t SET_X = 250;
 static const int16_t SET_Y = 12;
@@ -77,6 +89,47 @@ static const int16_t S_BTN_H = 76;
 static const int16_t S_ACT_Y = 168;
 static const int16_t S_PWR_Y = 256;
 static const int16_t S_BACK_Y = 344;
+
+static void closeSlideFile() {
+  slideLoading = false;
+  if (slideFile) slideFile.close();
+}
+
+static void beginSlideLoad(uint8_t index) {
+  closeSlideFile();
+  if (!slideshowStorageReady) return;
+  index %= SLIDE_COUNT;
+  slideFile = SPIFFS.open(SLIDE_PATHS[index], "r");
+  if (!slideFile || slideFile.size() != SLIDE_BYTES) {
+    DBG_PRINT("[SLIDE] missing/invalid asset: %s\n", SLIDE_PATHS[index]);
+    closeSlideFile();
+    return;
+  }
+  slideshowIndex = index;
+  slideRow = 0;
+  slideLoadStarted = millis();
+  slideLoading = true;
+  DBG_PRINT("[SLIDE] loading %s (%u bytes)\n", SLIDE_NAMES[index], SLIDE_BYTES);
+}
+
+static void renderSlideChunk() {
+  const uint16_t rows = (uint16_t)min((int)SLIDE_CHUNK_ROWS,
+                                      (int)LCD_HEIGHT - (int)slideRow);
+  const size_t bytes = (size_t)LCD_WIDTH * rows * sizeof(uint16_t);
+  if (slideFile.read((uint8_t *)slideChunk, bytes) != bytes) {
+    DBG_PRINT("[SLIDE] short read at row %u\n", slideRow);
+    closeSlideFile();
+    return;
+  }
+  gfx->draw16bitRGBBitmap(0, (int16_t)slideRow, slideChunk, LCD_WIDTH, rows);
+  slideRow += rows;
+  if (slideRow >= LCD_HEIGHT) {
+    const uint32_t elapsed = millis() - slideLoadStarted;
+    DBG_PRINT("[SLIDE] loaded %s in %u ms\n", SLIDE_NAMES[slideshowIndex], elapsed);
+    closeSlideFile();
+    lastSlideMs = millis();
+  }
+}
 
 static void btnRect(UiButton id, int16_t &x, int16_t &y, int16_t &w, int16_t &h) {
   w = BTN_W;
@@ -238,6 +291,7 @@ static void paintConn() {
 }
 
 void uiDrawFull() {
+  closeSlideFile();
   clockMode = false;
   settingsMode = false;
   lastSettingsSig = 0xFFFFFFFF;
@@ -261,8 +315,9 @@ void uiInit() {
   settingsMode = false;
   lastSettingsSig = 0xFFFFFFFF;
   slideshowIndex = 0;
-  transitionStep = 0;
   lastSlideMs = 0;
+  slideshowStorageReady = SPIFFS.begin(false);
+  DBG_PRINTLN(slideshowStorageReady ? "[SLIDE] SPIFFS mounted" : "[SLIDE] SPIFFS mount failed");
 }
 
 void uiOnVolumeChanged(int8_t steps) {
@@ -347,112 +402,6 @@ void uiTick() {
   }
 }
 
-static void drawSparkle(int x, int y, uint16_t color, int r) {
-  gfx->drawFastHLine(x - r, y, r * 2 + 1, color);
-  gfx->drawFastVLine(x, y - r, r * 2 + 1, color);
-}
-
-static void drawSmileySlide(uint8_t expression) {
-  gfx->fillScreen(SLIDE_PINK);
-  gfx->fillCircle(30, 54, 56, SLIDE_LAVENDER);
-  gfx->fillCircle(335, 384, 72, SLIDE_ROSE);
-  drawSparkle(78, 132, 0xFFFF, 18);
-  drawSparkle(294, 92, SLIDE_PLUM, 13);
-  gfx->fillCircle(184, 222, 154, 0xFFE0);
-  gfx->drawCircle(184, 222, 154, SLIDE_PLUM);
-  if (expression == 2) {
-    gfx->drawFastHLine(118, 190, 32, SLIDE_PLUM);
-    gfx->drawFastHLine(218, 190, 32, SLIDE_PLUM);
-  } else {
-    gfx->fillCircle(134, 190, 15, SLIDE_PLUM);
-    gfx->fillCircle(234, 190, 15, SLIDE_PLUM);
-  }
-  gfx->fillCircle(93, 249, 18, SLIDE_ROSE);
-  gfx->fillCircle(275, 249, 18, SLIDE_ROSE);
-  if (expression == 3) {
-    gfx->fillCircle(184, 269, 24, SLIDE_PLUM);
-  } else if (expression == 1) {
-    gfx->fillCircle(184, 267, 42, SLIDE_PLUM);
-    gfx->fillRoundRect(147, 243, 74, 18, 8, 0xFFFF);
-  } else {
-    gfx->drawLine(125, 255, 145, 278, SLIDE_PLUM);
-    gfx->drawLine(145, 278, 184, 291, SLIDE_PLUM);
-    gfx->drawLine(184, 291, 223, 278, SLIDE_PLUM);
-    gfx->drawLine(223, 278, 243, 255, SLIDE_PLUM);
-  }
-  static const char *captions[] = {"HAPPY DAY", "BIG LAUGH", "SLEEPY", "SURPRISE"};
-  centerText(captions[expression % 4], 411, 1, SLIDE_PLUM);
-}
-
-static void drawCarSlide() {
-  gfx->fillScreen(0xF6DF);
-  gfx->fillRect(0, 0, LCD_WIDTH, 250, 0xF6DF);
-  gfx->fillCircle(288, 105, 48, 0xFFE0);
-  gfx->fillRect(0, 278, LCD_WIDTH, 170, 0x39A7);
-  for (int y=300; y<448; y+=32) gfx->drawFastHLine(0, y, LCD_WIDTH, 0x5AEB);
-  gfx->fillRoundRect(20, 219, 328, 115, 34, SLIDE_ROSE);
-  gfx->fillTriangle(76, 231, 130, 157, 247, 157, SLIDE_ROSE);
-  gfx->fillTriangle(130, 157, 247, 157, 299, 231, SLIDE_ROSE);
-  gfx->fillRoundRect(139, 173, 95, 47, 10, SLIDE_LAVENDER);
-  gfx->fillRoundRect(92, 173, 42, 47, 8, 0xB71F);
-  gfx->fillCircle(91, 324, 39, SLIDE_PLUM);
-  gfx->fillCircle(278, 324, 39, SLIDE_PLUM);
-  gfx->fillCircle(91, 324, 17, 0xFFFF);
-  gfx->fillCircle(278, 324, 17, 0xFFFF);
-  gfx->fillRoundRect(26, 270, 29, 15, 5, 0xFFE0);
-  gfx->fillRoundRect(315, 270, 28, 15, 5, 0xF800);
-  centerText("ROSE ROADSTER", 415, 1, 0xFFFF);
-}
-
-static void drawBuildingSlide() {
-  gfx->fillScreen(0xC71F);
-  gfx->fillCircle(72, 82, 43, 0xFFE0);
-  gfx->fillRoundRect(28, 198, 314, 250, 5, 0xE71F);
-  gfx->fillTriangle(15, 204, 184, 92, 353, 204, SLIDE_PLUM);
-  gfx->fillRect(159, 118, 50, 82, SLIDE_ROSE);
-  gfx->fillRect(62, 228, 75, 76, 0x9D7F);
-  gfx->fillRect(231, 228, 75, 76, 0x9D7F);
-  gfx->drawRect(62, 228, 75, 76, 0xFFFF);
-  gfx->drawRect(231, 228, 75, 76, 0xFFFF);
-  gfx->drawFastVLine(99, 228, 76, 0xFFFF);
-  gfx->drawFastHLine(62, 266, 75, 0xFFFF);
-  gfx->drawFastVLine(268, 228, 76, 0xFFFF);
-  gfx->drawFastHLine(231, 266, 75, 0xFFFF);
-  gfx->fillRoundRect(156, 330, 57, 118, 8, 0x7018);
-  gfx->fillCircle(203, 389, 3, 0xFFE0);
-  gfx->fillCircle(48, 384, 48, SLIDE_GREEN);
-  gfx->fillCircle(331, 389, 50, SLIDE_GREEN);
-  centerText("LAVENDER HOUSE", 22, 2, 0xFFFF);
-}
-
-static void drawFlowerSlide() {
-  gfx->fillScreen(0xE7B5);
-  gfx->fillCircle(0, 448, 130, SLIDE_GREEN);
-  gfx->fillCircle(368, 448, 140, 0x5D69);
-  gfx->fillTriangle(184, 221, 54, 319, 178, 338, 0x4D69);
-  gfx->fillTriangle(184, 251, 317, 347, 194, 355, 0x5D69);
-  gfx->drawLine(184, 230, 184, 448, SLIDE_GREEN);
-  const int px[8] = {184, 240, 280, 240, 184, 128, 88, 128};
-  const int py[8] = {72, 96, 152, 208, 232, 208, 152, 96};
-  for (int i=0; i<8; ++i) gfx->fillCircle(px[i], py[i], 49, (i & 1) ? SLIDE_ROSE : 0xF2B7);
-  gfx->fillCircle(184, 152, 43, 0xFFE0);
-  for (int i=0; i<18; ++i) {
-    const int x = 164 + (i * 23) % 42;
-    const int y = 132 + (i * 17) % 42;
-    gfx->fillCircle(x, y, 2, 0xA4A5);
-  }
-  centerText("PETAL DREAM", 414, 2, 0xFFFF);
-}
-
-static void drawSlideshowImage(uint8_t index) {
-  switch (index % 7) {
-    case 0: case 1: case 2: case 3: drawSmileySlide(index); break;
-    case 4: drawCarSlide(); break;
-    case 5: drawBuildingSlide(); break;
-    default: drawFlowerSlide(); break;
-  }
-}
-
 bool uiIsSlideshow() {
   return clockMode;
 }
@@ -462,39 +411,26 @@ void uiShowSlideshow() {
   lastSettingsSig = 0xFFFFFFFF;
   clockMode = true;
   painted = false;
-  transitionStep = 0;
   slideshowIndex = 0;
   lastSlideMs = millis();
-  drawSlideshowImage(slideshowIndex);
+  beginSlideLoad(slideshowIndex);
 }
 
 void uiShowVolume() {
   clockMode = false;
-  transitionStep = 0;
+  closeSlideFile();
   uiDrawFull();
 }
 
 void uiSlideshowTick() {
   if (!clockMode) return;
-  const uint32_t now = millis();
-  if (transitionStep) {
-    if (now - lastTransitionMs < 30) return;
-    lastTransitionMs = now;
-    if (transitionStep == 1) gfx->fillScreen(SLIDE_PINK);
-    else if (transitionStep == 2) gfx->fillScreen(SLIDE_LAVENDER);
-    else {
-      drawSlideshowImage(slideshowIndex);
-      transitionStep = 0;
-      lastSlideMs = now;
-      return;
-    }
-    transitionStep++;
+  if (slideLoading) {
+    renderSlideChunk();
     return;
   }
+  const uint32_t now = millis();
   if (now - lastSlideMs >= SLIDESHOW_INTERVAL_MS) {
-    slideshowIndex = (slideshowIndex + 1) % 7;
-    transitionStep = 1;
-    lastTransitionMs = now;
+    beginSlideLoad((slideshowIndex + 1) % SLIDE_COUNT);
   }
 }
 
@@ -521,6 +457,7 @@ bool uiIsSettings() {
 }
 
 void uiShowSettings() {
+  closeSlideFile();
   clockMode = false;
   settingsMode = true;
   painted = false;

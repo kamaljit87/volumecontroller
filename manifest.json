@@ -22,6 +22,10 @@
         {
           "path": "web-firmware/VolumeController.ino.bin",
           "offset": "0x10000"
+        },
+        {
+          "path": "web-firmware/slideshow.spiffs.bin",
+          "offset": "0xc90000"
         }
       ]
     }

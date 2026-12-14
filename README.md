@@ -11,7 +11,7 @@ USB-C talks to the computer as a HID media keyboard. If USB is unplugged, Blueto
 
 Nothing runs on the computer. Plug in USB-C or pair Bluetooth, then swipe. The OS sees a normal media keyboard.
 
-After 8 seconds without interaction, the display switches to a full-screen, locally drawn slideshow of smiley faces, a sports car, a house, and flowers. Touch the display to return to the original volume-controller screen. The first touch only wakes the controls; subsequent swipes and button taps control volume as before.
+After 8 seconds without interaction, the display switches to a full-screen slideshow of seven pre-rendered images: two cars, two architecture scenes, a rose, cherry blossoms, and a 3D smiley-character group. The 368×448 RGB565 images are stored in the existing SPIFFS flash partition and streamed to the display in small row strips. Touch the display to return to the original volume-controller screen. The first touch only wakes the controls; subsequent swipes and button taps control volume as before.
 
 ---
 
@@ -169,7 +169,7 @@ python3 -m http.server 8080
 ```
 
 Then open http://localhost:8080/ — `file://` will not work (Web Serial).
-Click **Connect**, choose the ESP32-S3 serial port, and allow flashing. The installer reads the four images in `web-firmware/` through `manifest.json`; keep that directory beside `index.html` when hosting the flasher.
+Click **Connect**, choose the ESP32-S3 serial port, and allow flashing. The installer reads all firmware and slideshow filesystem images in `web-firmware/` through `manifest.json`; keep that directory beside `index.html` when hosting the flasher.
 
 ---
 
